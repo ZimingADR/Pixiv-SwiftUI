@@ -18,6 +18,14 @@ struct SearchView: View {
     @State private var showProfilePanel = false
     @State private var isSearchPresented = false
     @State private var isHistoryExpanded = false
+    #if os(iOS)
+    @State private var showIMEDebugSheet = false
+    private var imeDebugState = SearchIMEDebugState.shared
+
+    private var isShowingSuggestions: Bool {
+        !store.searchText.isEmpty
+    }
+    #endif
     var accountStore: AccountStore = .shared
     @Environment(\.scenePhase) private var scenePhase
 
@@ -45,48 +53,110 @@ struct SearchView: View {
     }
 
     var body: some View {
+        #if os(iOS)
         localSearchView
+            .sheet(isPresented: $showIMEDebugSheet) {
+                SearchIMEDebugSheet()
+            }
+            .onChange(of: store.searchText) { oldValue, newValue in
+                SearchIMEDebugState.shared.log("store.searchText '\(oldValue)' -> '\(newValue)'")
+            }
+            .onChange(of: store.suggestions.count) { oldValue, newValue in
+                SearchIMEDebugState.shared.log("suggestions.count \(oldValue) -> \(newValue)")
+            }
+            .onChange(of: isSearchPresented) { oldValue, newValue in
+                SearchIMEDebugState.shared.log("isSearchPresented \(oldValue) -> \(newValue)")
+            }
+        #else
+        localSearchView
+        #endif
     }
 
     private var localSearchView: some View {
         #if os(iOS)
         @Bindable var store = store
-        return navigationContent
-            .searchable(
-                text: $store.searchText,
-                isPresented: $isSearchPresented,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: vm.searchPrompt
-            )
-            .searchSuggestions {
-                searchSuggestions
+        return Group {
+            switch imeDebugState.mode {
+            case .baseline:
+                navigationContent
+                    .searchable(
+                        text: $store.searchText,
+                        isPresented: $isSearchPresented,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: vm.searchPrompt
+                    )
+                    .searchSuggestions {
+                        searchSuggestions
+                    }
+                    .onSubmit(of: .search, submitSearch)
+            case .noSearchSuggestionsZStack:
+                navigationContent
+                    .searchable(
+                        text: $store.searchText,
+                        isPresented: $isSearchPresented,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: vm.searchPrompt
+                    )
+                    .onSubmit(of: .search, submitSearch)
+            case .searchableInsideStackNoPresented,
+                 .nativeSuggestionsOnly,
+                 .noSearchTabRole,
+                 .searchableOnTabView:
+                navigationContent
             }
-            .onSubmit(of: .search, submitSearch)
+        }
+        .id(imeDebugState.mode)
         #else
         return navigationContent
         #endif
     }
 
     private var navigationContent: some View {
-        #if os(macOS)
         @Bindable var bindableStore = store
-        #endif
         @Bindable var navigationRouter = navigationRouter
 
         return NavigationStack(path: $navigationRouter.path) {
-            GeometryReader { proxy in
-                VStack(spacing: 0) {
-                #if os(iOS)
-                if store.searchText.isEmpty || !isSearchPresented {
+            applyInnerSearchable(
+                GeometryReader { proxy in
+                    VStack(spacing: 0) {
+                    #if os(iOS)
+                    switch imeDebugState.mode {
+                    case .baseline:
+                        if store.searchText.isEmpty || !isSearchPresented {
+                            searchHistoryAndTrends(containerWidth: proxy.size.width)
+                        } else {
+                            suggestionList
+                        }
+                    case .nativeSuggestionsOnly:
+                        searchHistoryAndTrends(containerWidth: proxy.size.width)
+                    case .noSearchSuggestionsZStack,
+                         .searchableInsideStackNoPresented,
+                         .noSearchTabRole,
+                         .searchableOnTabView:
+                        ZStack {
+                            searchHistoryAndTrends(containerWidth: proxy.size.width)
+                                .opacity(isShowingSuggestions ? 0 : 1)
+                                .allowsHitTesting(!isShowingSuggestions)
+                                .accessibilityHidden(isShowingSuggestions)
+
+                            suggestionList
+                                .opacity(isShowingSuggestions ? 1 : 0)
+                                .allowsHitTesting(isShowingSuggestions)
+                                .accessibilityHidden(!isShowingSuggestions)
+                        }
+                    }
+                    #else
                     searchHistoryAndTrends(containerWidth: proxy.size.width)
-                } else {
-                    suggestionList
-                }
-                #else
-                searchHistoryAndTrends(containerWidth: proxy.size.width)
-                #endif
-                }
-            }
+                    #endif
+                    }
+                    .background {
+                        #if os(iOS)
+                        SearchEnvironmentObserver()
+                        #endif
+                    }
+                },
+                searchText: $bindableStore.searchText
+            )
             #if os(macOS)
             .searchable(
                 text: $bindableStore.searchText,
@@ -99,6 +169,16 @@ struct SearchView: View {
             #endif
             .navigationTitle(String(localized: "搜索"))
             .toolbar {
+                #if os(iOS)
+                ToolbarItem {
+                    Button {
+                        showIMEDebugSheet = true
+                    } label: {
+                        Image(systemName: "ladybug")
+                    }
+                    .accessibilityLabel(Text(verbatim: "IME 调试"))
+                }
+                #endif
                 if accountStore.isLoggedIn {
                     ToolbarItem {
                         Button(action: {
@@ -209,6 +289,41 @@ struct SearchView: View {
             }
             .environment(\.pixivNavigationRouter, navigationRouter)
         }
+    }
+
+    @ViewBuilder
+    private func applyInnerSearchable<Content: View>(
+        _ content: Content,
+        searchText: Binding<String>
+    ) -> some View {
+        #if os(iOS)
+        switch imeDebugState.mode {
+        case .baseline, .noSearchSuggestionsZStack:
+            content
+        case .searchableInsideStackNoPresented, .noSearchTabRole:
+            content
+                .searchable(
+                    text: searchText,
+                    prompt: vm.searchPrompt
+                )
+                .onSubmit(of: .search, submitSearch)
+        case .nativeSuggestionsOnly:
+            content
+                .searchable(
+                    text: searchText,
+                    prompt: vm.searchPrompt
+                )
+                .searchSuggestions {
+                    searchSuggestions
+                }
+                .onSubmit(of: .search, submitSearch)
+        case .searchableOnTabView:
+            content
+                .onSubmit(of: .search, submitSearch)
+        }
+        #else
+        content
+        #endif
     }
 
     private var searchSuggestions: some View {

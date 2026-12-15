@@ -21,6 +21,9 @@ private struct MainTabViewNew: View {
     @Environment(UserSettingStore.self) var userSettingStore
     @Environment(ThemeManager.self) private var themeManager
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #if os(iOS)
+    private var imeDebugState = SearchIMEDebugState.shared
+    #endif
 
     init(accountStore: AccountStore) {
         self.accountStore = accountStore
@@ -39,13 +42,42 @@ private struct MainTabViewNew: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        @Bindable var searchStore = SearchStore.shared
+        return applyIMEDebugTabViewModifiers(
+            tabViewContent,
+            searchText: $searchStore.searchText
+        )
+        #else
+        return applyIMEDebugTabViewModifiers(
+            tabViewContent,
+            searchText: nil
+        )
+        #endif
+    }
+
+    private var tabViewContent: some View {
         TabView(selection: $selectedTab) {
             ForEach(mainItems) { item in
                 if item == .search {
+                    #if os(iOS)
+                    if imeDebugState.mode == .noSearchTabRole {
+                        Tab(item.title, systemImage: item.icon, value: item) {
+                            item.destination
+                                .tint(nil)
+                        }
+                    } else {
+                        Tab(value: item, role: .search) {
+                            item.destination
+                                .tint(nil)
+                        }
+                    }
+                    #else
                     Tab(value: item, role: .search) {
                         item.destination
                             .tint(nil)
                     }
+                    #endif
                 } else {
                     Tab(item.title, systemImage: item.icon, value: item) {
                         item.destination
@@ -67,7 +99,6 @@ private struct MainTabViewNew: View {
                     Label("库", systemImage: "folder")
                 }
             }
-
         }
         .tabViewStyle(.sidebarAdaptable)
         .tint(themeManager.currentColor)
@@ -80,6 +111,28 @@ private struct MainTabViewNew: View {
         .onChange(of: horizontalSizeClass) { _, _ in
             restoreSelectedTab()
         }
+    }
+
+    @ViewBuilder
+    private func applyIMEDebugTabViewModifiers<Content: View>(
+        _ content: Content,
+        searchText: Binding<String>?
+    ) -> some View {
+        #if os(iOS)
+        if imeDebugState.mode == .searchableOnTabView, let searchText {
+            content
+                .searchable(
+                    text: searchText,
+                    prompt: String(localized: "搜索插画、小说和画师")
+                )
+                .id(imeDebugState.mode.tabStructureID)
+        } else {
+            content
+                .id(imeDebugState.mode.tabStructureID)
+        }
+        #else
+        content
+        #endif
     }
 
     private func restoreSelectedTab() {
