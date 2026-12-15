@@ -20,6 +20,8 @@ struct SearchView: View {
     @State private var isHistoryExpanded = false
     #if os(iOS)
     @State private var showIMEDebugSheet = false
+    @State private var localSearchText = ""
+    @State private var containerWidth: CGFloat = 390
     private var imeDebugState = SearchIMEDebugState.shared
 
     private var isShowingSuggestions: Bool {
@@ -54,110 +56,63 @@ struct SearchView: View {
 
     var body: some View {
         #if os(iOS)
-        localSearchView
-            .sheet(isPresented: $showIMEDebugSheet) {
-                SearchIMEDebugSheet()
-            }
-            .onChange(of: store.searchText) { oldValue, newValue in
-                SearchIMEDebugState.shared.log("store.searchText '\(oldValue)' -> '\(newValue)'")
-            }
-            .onChange(of: store.suggestions.count) { oldValue, newValue in
-                SearchIMEDebugState.shared.log("suggestions.count \(oldValue) -> \(newValue)")
-            }
-            .onChange(of: isSearchPresented) { oldValue, newValue in
-                SearchIMEDebugState.shared.log("isSearchPresented \(oldValue) -> \(newValue)")
-            }
-        #else
-        localSearchView
-        #endif
-    }
-
-    private var localSearchView: some View {
-        #if os(iOS)
-        @Bindable var store = store
-        return Group {
-            switch imeDebugState.mode {
-            case .baseline:
-                navigationContent
-                    .searchable(
-                        text: $store.searchText,
-                        isPresented: $isSearchPresented,
-                        placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: vm.searchPrompt
-                    )
-                    .searchSuggestions {
-                        searchSuggestions
-                    }
-                    .onSubmit(of: .search, submitSearch)
-            case .noSearchSuggestionsZStack:
-                navigationContent
-                    .searchable(
-                        text: $store.searchText,
-                        isPresented: $isSearchPresented,
-                        placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: vm.searchPrompt
-                    )
-                    .onSubmit(of: .search, submitSearch)
-            case .searchableInsideStackNoPresented,
-                 .nativeSuggestionsOnly,
-                 .noSearchTabRole,
-                 .searchableOnTabView:
-                navigationContent
-            }
+        if imeDebugState.mode == .noGeometryReaderIsolatedSearch {
+            isolatedNavigationContent
+                .sheet(isPresented: $showIMEDebugSheet) {
+                    SearchIMEDebugSheet()
+                }
+        } else {
+            navigationContent
+                .sheet(isPresented: $showIMEDebugSheet) {
+                    SearchIMEDebugSheet()
+                }
+                .onChange(of: store.searchText) { oldValue, newValue in
+                    SearchIMEDebugState.shared.log("store.searchText '\(oldValue)' -> '\(newValue)'")
+                }
+                .onChange(of: store.suggestions.count) { oldValue, newValue in
+                    SearchIMEDebugState.shared.log("suggestions.count \(oldValue) -> \(newValue)")
+                }
         }
-        .id(imeDebugState.mode)
         #else
-        return navigationContent
+        navigationContent
         #endif
     }
 
     private var navigationContent: some View {
         @Bindable var bindableStore = store
-        @Bindable var navigationRouter = navigationRouter
 
-        return NavigationStack(path: $navigationRouter.path) {
-            applyInnerSearchable(
-                GeometryReader { proxy in
-                    VStack(spacing: 0) {
+        return navigationStackWithCommonModifiers {
+            GeometryReader { proxy in
+                VStack(spacing: 0) {
                     #if os(iOS)
-                    switch imeDebugState.mode {
-                    case .baseline:
-                        if store.searchText.isEmpty || !isSearchPresented {
-                            searchHistoryAndTrends(containerWidth: proxy.size.width)
-                        } else {
-                            suggestionList
-                        }
-                    case .nativeSuggestionsOnly:
+                    ZStack {
                         searchHistoryAndTrends(containerWidth: proxy.size.width)
-                    case .noSearchSuggestionsZStack,
-                         .searchableInsideStackNoPresented,
-                         .noSearchTabRole,
-                         .searchableOnTabView:
-                        ZStack {
-                            searchHistoryAndTrends(containerWidth: proxy.size.width)
-                                .opacity(isShowingSuggestions ? 0 : 1)
-                                .allowsHitTesting(!isShowingSuggestions)
-                                .accessibilityHidden(isShowingSuggestions)
+                            .opacity(isShowingSuggestions ? 0 : 1)
+                            .allowsHitTesting(!isShowingSuggestions)
+                            .accessibilityHidden(isShowingSuggestions)
 
-                            suggestionList
-                                .opacity(isShowingSuggestions ? 1 : 0)
-                                .allowsHitTesting(isShowingSuggestions)
-                                .accessibilityHidden(!isShowingSuggestions)
-                        }
+                        suggestionList
+                            .opacity(isShowingSuggestions ? 1 : 0)
+                            .allowsHitTesting(isShowingSuggestions)
+                            .accessibilityHidden(!isShowingSuggestions)
                     }
                     #else
                     searchHistoryAndTrends(containerWidth: proxy.size.width)
                     #endif
-                    }
-                    .background {
-                        #if os(iOS)
-                        SearchEnvironmentObserver()
-                        #endif
-                    }
-                },
-                searchText: $bindableStore.searchText
+                }
+                .background {
+                    #if os(iOS)
+                    SearchEnvironmentObserver()
+                    #endif
+                }
+            }
+            #if os(iOS)
+            .searchable(
+                text: $bindableStore.searchText,
+                prompt: vm.searchPrompt
             )
-            #if os(macOS)
+            .onSubmit(of: .search, submitSearch)
+            #else
             .searchable(
                 text: $bindableStore.searchText,
                 placement: .toolbar,
@@ -167,6 +122,57 @@ struct SearchView: View {
             }
             .onSubmit(of: .search, submitSearch)
             #endif
+        }
+    }
+
+    #if os(iOS)
+    private var isolatedNavigationContent: some View {
+        let showingSuggestions = !localSearchText.isEmpty
+        return navigationStackWithCommonModifiers {
+            ZStack {
+                searchHistoryAndTrends(containerWidth: containerWidth)
+                    .opacity(showingSuggestions ? 0 : 1)
+                    .allowsHitTesting(!showingSuggestions)
+                    .accessibilityHidden(showingSuggestions)
+
+                suggestionList
+                    .opacity(showingSuggestions ? 1 : 0)
+                    .allowsHitTesting(showingSuggestions)
+                    .accessibilityHidden(!showingSuggestions)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                SearchEnvironmentObserver()
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { newWidth in
+                if newWidth > 0 {
+                    containerWidth = newWidth
+                }
+            }
+            .searchable(
+                text: $localSearchText,
+                prompt: vm.searchPrompt
+            )
+            .onSubmit(of: .search, submitSearch)
+            .onChange(of: localSearchText) { oldValue, newValue in
+                SearchIMEDebugState.shared.log("T3.localSearchText '\(oldValue)' -> '\(newValue)'")
+                if store.searchText != newValue {
+                    store.searchText = newValue
+                }
+            }
+        }
+    }
+    #endif
+
+    private func navigationStackWithCommonModifiers<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        @Bindable var navigationRouter = navigationRouter
+
+        return NavigationStack(path: $navigationRouter.path) {
+            content()
             .navigationTitle(String(localized: "搜索"))
             .toolbar {
                 #if os(iOS)
@@ -291,41 +297,6 @@ struct SearchView: View {
         }
     }
 
-    @ViewBuilder
-    private func applyInnerSearchable<Content: View>(
-        _ content: Content,
-        searchText: Binding<String>
-    ) -> some View {
-        #if os(iOS)
-        switch imeDebugState.mode {
-        case .baseline, .noSearchSuggestionsZStack:
-            content
-        case .searchableInsideStackNoPresented, .noSearchTabRole:
-            content
-                .searchable(
-                    text: searchText,
-                    prompt: vm.searchPrompt
-                )
-                .onSubmit(of: .search, submitSearch)
-        case .nativeSuggestionsOnly:
-            content
-                .searchable(
-                    text: searchText,
-                    prompt: vm.searchPrompt
-                )
-                .searchSuggestions {
-                    searchSuggestions
-                }
-                .onSubmit(of: .search, submitSearch)
-        case .searchableOnTabView:
-            content
-                .onSubmit(of: .search, submitSearch)
-        }
-        #else
-        content
-        #endif
-    }
-
     private var searchSuggestions: some View {
         SearchSuggestionView(
             store: store,
@@ -350,6 +321,9 @@ struct SearchView: View {
         store.searchText = ""
 
         #if os(iOS)
+        if imeDebugState.mode == .noGeometryReaderIsolatedSearch {
+            localSearchText = ""
+        }
         DispatchQueue.main.async {
             isSearchPresented = false
         }

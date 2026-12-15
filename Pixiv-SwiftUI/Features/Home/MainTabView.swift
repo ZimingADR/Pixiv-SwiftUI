@@ -43,27 +43,90 @@ private struct MainTabViewNew: View {
 
     var body: some View {
         #if os(iOS)
-        @Bindable var searchStore = SearchStore.shared
-        return applyIMEDebugTabViewModifiers(
-            tabViewContent,
-            searchText: $searchStore.searchText
-        )
+        Group {
+            switch imeDebugState.mode {
+            case .minimalPure:
+                TabView(selection: $selectedTab) {
+                    Tab("推荐", systemImage: "house", value: NavigationItem.recommend) {
+                        Text(verbatim: "T0 占位首页，请点击底部右侧搜索按钮")
+                            .foregroundStyle(.secondary)
+                    }
+                    Tab(value: NavigationItem.search, role: .search) {
+                        MinimalSearchDebugView(title: "T0 极简搜索")
+                    }
+                }
+            case .realSearchMinimalTabView:
+                TabView(selection: $selectedTab) {
+                    Tab("推荐", systemImage: "house", value: NavigationItem.recommend) {
+                        NavigationItem.recommend.destination
+                    }
+                    Tab(value: NavigationItem.search, role: .search) {
+                        SearchView()
+                    }
+                }
+            case .noLazyViewNoForEach:
+                noLazyViewNoForEachTabView
+            case .noGeometryReaderIsolatedSearch,
+                 .minimalWithFullTabView,
+                 .m2Control:
+                tabViewContent
+            }
+        }
+        .id(imeDebugState.mode.tabStructureID)
         #else
-        return applyIMEDebugTabViewModifiers(
-            tabViewContent,
-            searchText: nil
-        )
+        tabViewContent
         #endif
     }
+
+    #if os(iOS)
+    private var noLazyViewNoForEachTabView: some View {
+        TabView(selection: $selectedTab) {
+            ForEach(mainItems.filter { $0 != .search }) { item in
+                Tab(item.title, systemImage: item.icon, value: item) {
+                    item.destination
+                        .tint(nil)
+                }
+            }
+
+            Tab(value: NavigationItem.search, role: .search) {
+                SearchView()
+                    .tint(nil)
+            }
+
+            if usesRegularWidthLayout {
+                TabSection {
+                    ForEach(NavigationItem.secondaryItems) { item in
+                        Tab(item.title, systemImage: item.icon, value: item) {
+                            item.destination
+                                .tint(nil)
+                        }
+                        .defaultVisibility(.hidden, for: .tabBar)
+                    }
+                } header: {
+                    Label("库", systemImage: "folder")
+                }
+            }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .tint(themeManager.currentColor)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .onAppear {
+            restoreSelectedTab()
+        }
+        .onChange(of: horizontalSizeClass) { _, _ in
+            restoreSelectedTab()
+        }
+    }
+    #endif
 
     private var tabViewContent: some View {
         TabView(selection: $selectedTab) {
             ForEach(mainItems) { item in
                 if item == .search {
                     #if os(iOS)
-                    if imeDebugState.mode == .noSearchTabRole {
-                        Tab(item.title, systemImage: item.icon, value: item) {
-                            item.destination
+                    if imeDebugState.mode == .minimalWithFullTabView {
+                        Tab(value: item, role: .search) {
+                            LazyView(MinimalSearchDebugView(title: "T4 原版Tab+极简搜索"))
                                 .tint(nil)
                         }
                     } else {
@@ -111,28 +174,6 @@ private struct MainTabViewNew: View {
         .onChange(of: horizontalSizeClass) { _, _ in
             restoreSelectedTab()
         }
-    }
-
-    @ViewBuilder
-    private func applyIMEDebugTabViewModifiers<Content: View>(
-        _ content: Content,
-        searchText: Binding<String>?
-    ) -> some View {
-        #if os(iOS)
-        if imeDebugState.mode == .searchableOnTabView, let searchText {
-            content
-                .searchable(
-                    text: searchText,
-                    prompt: String(localized: "搜索插画、小说和画师")
-                )
-                .id(imeDebugState.mode.tabStructureID)
-        } else {
-            content
-                .id(imeDebugState.mode.tabStructureID)
-        }
-        #else
-        content
-        #endif
     }
 
     private func restoreSelectedTab() {
