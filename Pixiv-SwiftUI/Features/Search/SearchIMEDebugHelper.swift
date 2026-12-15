@@ -78,6 +78,7 @@ final class SearchIMEDebugState {
 
     @ObservationIgnored private var lastEventDate: Date?
     @ObservationIgnored private let timeFormatter: DateFormatter
+    @ObservationIgnored private var notificationBridge: NotificationBridge?
 
     private init() {
         let savedRaw = UserDefaults.standard.object(forKey: Self.modeDefaultsKey) as? Int
@@ -124,94 +125,109 @@ final class SearchIMEDebugState {
     }
 
     private func installObservers() {
+        let bridge = NotificationBridge(state: self)
+        notificationBridge = bridge
+
         let center = NotificationCenter.default
-
         center.addObserver(
-            forName: UIResponder.keyboardWillShowNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            MainActor.assumeIsolated {
-                let rect = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
-                self?.log("kbWillShow h=\(Int(rect.height))")
-            }
-        }
-
+            bridge,
+            selector: #selector(NotificationBridge.handleKeyboardWillShow(_:)),
+            name: UIResponder.keyboardWillShowNotification,
+            object: nil
+        )
         center.addObserver(
-            forName: UIResponder.keyboardDidShowNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            MainActor.assumeIsolated {
-                let rect = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
-                self?.log("kbDidShow h=\(Int(rect.height))")
-            }
-        }
-
+            bridge,
+            selector: #selector(NotificationBridge.handleKeyboardDidShow(_:)),
+            name: UIResponder.keyboardDidShowNotification,
+            object: nil
+        )
         center.addObserver(
-            forName: UIResponder.keyboardWillHideNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            MainActor.assumeIsolated {
-                let rect = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
-                self?.log("kbWillHide h=\(Int(rect.height))")
-            }
-        }
-
+            bridge,
+            selector: #selector(NotificationBridge.handleKeyboardWillHide(_:)),
+            name: UIResponder.keyboardWillHideNotification,
+            object: nil
+        )
         center.addObserver(
-            forName: UIResponder.keyboardDidHideNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            MainActor.assumeIsolated {
-                let rect = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
-                self?.log("kbDidHide h=\(Int(rect.height))")
-            }
-        }
-
+            bridge,
+            selector: #selector(NotificationBridge.handleKeyboardDidHide(_:)),
+            name: UIResponder.keyboardDidHideNotification,
+            object: nil
+        )
         center.addObserver(
-            forName: UITextField.textDidBeginEditingNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            MainActor.assumeIsolated {
-                guard let textField = notification.object as? UITextField else { return }
-                let text = textField.text ?? ""
-                let marked = Self.markedText(in: textField)
-                self?.log("tfBeginEdit text='\(text)' marked='\(marked)'")
-            }
-        }
-
+            bridge,
+            selector: #selector(NotificationBridge.handleTextDidBeginEditing(_:)),
+            name: UITextField.textDidBeginEditingNotification,
+            object: nil
+        )
         center.addObserver(
-            forName: UITextField.textDidEndEditingNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            MainActor.assumeIsolated {
-                guard let textField = notification.object as? UITextField else { return }
-                let text = textField.text ?? ""
-                let marked = Self.markedText(in: textField)
-                self?.log("tfEndEdit text='\(text)' marked='\(marked)'")
-            }
-        }
-
+            bridge,
+            selector: #selector(NotificationBridge.handleTextDidEndEditing(_:)),
+            name: UITextField.textDidEndEditingNotification,
+            object: nil
+        )
         center.addObserver(
-            forName: UITextField.textDidChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            MainActor.assumeIsolated {
-                guard let textField = notification.object as? UITextField else { return }
-                let text = textField.text ?? ""
-                let marked = Self.markedText(in: textField)
-                self?.log("tfDidChange text='\(text)' marked='\(marked)' firstResp=\(textField.isFirstResponder)")
-            }
-        }
+            bridge,
+            selector: #selector(NotificationBridge.handleTextDidChange(_:)),
+            name: UITextField.textDidChangeNotification,
+            object: nil
+        )
     }
 
-    private static func markedText(in textField: UITextField) -> String {
+    fileprivate static func markedText(in textField: UITextField) -> String {
         textField.markedTextRange.flatMap { textField.text(in: $0) } ?? "nil"
+    }
+}
+
+@MainActor
+private final class NotificationBridge: NSObject {
+    weak var state: SearchIMEDebugState?
+
+    init(state: SearchIMEDebugState) {
+        self.state = state
+    }
+
+    @objc func handleKeyboardWillShow(_ notification: Notification) {
+        logKeyboard("kbWillShow", notification: notification)
+    }
+
+    @objc func handleKeyboardDidShow(_ notification: Notification) {
+        logKeyboard("kbDidShow", notification: notification)
+    }
+
+    @objc func handleKeyboardWillHide(_ notification: Notification) {
+        logKeyboard("kbWillHide", notification: notification)
+    }
+
+    @objc func handleKeyboardDidHide(_ notification: Notification) {
+        logKeyboard("kbDidHide", notification: notification)
+    }
+
+    @objc func handleTextDidBeginEditing(_ notification: Notification) {
+        logTextField("tfBeginEdit", includeFirstResponder: false, notification: notification)
+    }
+
+    @objc func handleTextDidEndEditing(_ notification: Notification) {
+        logTextField("tfEndEdit", includeFirstResponder: false, notification: notification)
+    }
+
+    @objc func handleTextDidChange(_ notification: Notification) {
+        logTextField("tfDidChange", includeFirstResponder: true, notification: notification)
+    }
+
+    private func logKeyboard(_ eventName: String, notification: Notification) {
+        let rect = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
+        state?.log("\(eventName) h=\(Int(rect.height))")
+    }
+
+    private func logTextField(_ eventName: String, includeFirstResponder: Bool, notification: Notification) {
+        guard let textField = notification.object as? UITextField else { return }
+        let text = textField.text ?? ""
+        let marked = SearchIMEDebugState.markedText(in: textField)
+        if includeFirstResponder {
+            state?.log("\(eventName) text='\(text)' marked='\(marked)' firstResp=\(textField.isFirstResponder)")
+        } else {
+            state?.log("\(eventName) text='\(text)' marked='\(marked)'")
+        }
     }
 }
 
