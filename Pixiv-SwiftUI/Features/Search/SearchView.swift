@@ -205,6 +205,7 @@ struct SearchView: View {
                 }
             }
             .onChange(of: accountStore.accountGeneration) { _, _ in
+                AppLog.auth.info("[SwitchTrace] SearchView.onChange(accountGeneration) gen=\(accountStore.accountGeneration)")
                 navigationRouter.popToRoot()
             }
             .environment(\.pixivNavigationRouter, navigationRouter)

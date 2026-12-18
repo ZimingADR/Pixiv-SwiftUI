@@ -317,6 +317,7 @@ struct BookmarksPage: View {
                 }
             }
             .onChange(of: accountStore.accountGeneration) { _, _ in
+                let changeStart = ProcessInfo.processInfo.systemUptime
                 navigationRouter.popToRoot()
                 if isLoggedIn {
                     store.cancelCurrentFetch()
@@ -329,6 +330,8 @@ struct BookmarksPage: View {
                 } else {
                     bookmarkCacheStore.cachedBookmarks = []
                 }
+                let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - changeStart) * 1000)
+                AppLog.auth.info("[SwitchTrace] BookmarksPage.onChange(accountGeneration) elapsed=\(elapsedMs)ms cacheEnabled=\(isCacheEnabled) isLoggedIn=\(isLoggedIn)")
             }
             .onChange(of: contentType) { _, _ in
                 recalculateCaches()

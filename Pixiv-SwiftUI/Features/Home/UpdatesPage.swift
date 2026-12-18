@@ -161,6 +161,7 @@ struct UpdatesPage: View {
                 }
             }
             .onChange(of: accountStore.accountGeneration) { _, _ in
+                AppLog.auth.info("[SwitchTrace] UpdatesPage.onChange(accountGeneration) gen=\(accountStore.accountGeneration)")
                 navigationRouter.popToRoot()
                 if isLoggedIn {
                     let userId = accountStore.currentAccount?.userId ?? ""

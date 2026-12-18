@@ -101,7 +101,10 @@ final class BookmarkCacheStore {
         )
 
         do {
+            let fetchStart = ProcessInfo.processInfo.systemUptime
             cachedBookmarks = try context.fetch(descriptor)
+            let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - fetchStart) * 1000)
+            AppLog.auth.info("[SwitchTrace] BookmarkCacheStore.loadCachedBookmarks count=\(self.cachedBookmarks.count) elapsed=\(elapsedMs)ms")
             #if DEBUG
             AppLog.bookmark.debug("加载缓存记录: \(self.cachedBookmarks.count) 条")
             #endif

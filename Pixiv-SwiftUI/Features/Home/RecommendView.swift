@@ -144,9 +144,13 @@ struct RecommendView: View {
                 }
             }
             .onChange(of: accountStore.accountGeneration) { _, _ in
+                AppLog.auth.info("[SwitchTrace] RecommendView.onChange(accountGeneration) gen=\(accountStore.accountGeneration)")
                 navigationRouter.popToRoot()
                 Task {
+                    let resetStart = ProcessInfo.processInfo.systemUptime
                     vm.resetForAccountChange()
+                    let resetMs = Int((ProcessInfo.processInfo.systemUptime - resetStart) * 1000)
+                    AppLog.auth.info("[SwitchTrace] RecommendView.resetForAccountChange elapsed=\(resetMs)ms")
                     if vm.isLoggedIn {
                         async let illustsTask = vm.refreshIllusts()
                         async let usersTask = vm.recommendedUsersStore.refreshUsers()

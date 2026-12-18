@@ -193,6 +193,7 @@ final class DownloadStore {
     }
 
     private func invalidateForAccountChange() {
+        let resetStart = ProcessInfo.processInfo.systemUptime
         accountTaskGeneration &+= 1
         for task in runningTasks.values {
             task.cancel()
@@ -200,6 +201,8 @@ final class DownloadStore {
         runningTasks.removeAll()
         isProcessing = false
         loadTasks()
+        let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - resetStart) * 1000)
+        AppLog.auth.info("[SwitchTrace] DownloadStore.invalidateForAccountChange tasks=\(self.tasks.count) elapsed=\(elapsedMs)ms")
     }
 
     private func processQueue() async {

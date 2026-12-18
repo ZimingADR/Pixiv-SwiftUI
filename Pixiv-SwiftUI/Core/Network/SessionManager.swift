@@ -81,6 +81,7 @@ final class SessionManager {
         }
 
         if let existingTask = refreshTask {
+            AppLog.auth.info("[SwitchTrace] SessionManager awaiting existing refreshTask")
             try await existingTask.value
             return
         }
@@ -96,6 +97,8 @@ final class SessionManager {
         let refreshToken = targetAccount.refreshToken
 
         let task = Task<Void, Error> {
+            let refreshStart = ProcessInfo.processInfo.systemUptime
+            AppLog.auth.info("[SwitchTrace] SessionManager start refreshAccessToken target=\(targetUserId, privacy: .private)")
             let authAPI = AuthAPI()
             do {
                 let (newAccessToken, newRefreshToken, user, expiresIn) = try await authAPI.refreshAccessToken(refreshToken)
@@ -121,8 +124,12 @@ final class SessionManager {
                 AccountStore.shared.tokenRefreshErrorMessage = ""
                 AccountStore.shared.showTokenRefreshFailedToast = false
 
+                let refreshMs = Int((ProcessInfo.processInfo.systemUptime - refreshStart) * 1000)
+                AppLog.auth.info("[SwitchTrace] SessionManager refreshAccessToken succeeded elapsed=\(refreshMs)ms target=\(targetUserId, privacy: .private)")
                 AppLog.token.info("Token 刷新成功，已更新本地存储")
             } catch {
+                let refreshMs = Int((ProcessInfo.processInfo.systemUptime - refreshStart) * 1000)
+                AppLog.auth.info("[SwitchTrace] SessionManager refreshAccessToken failed elapsed=\(refreshMs)ms target=\(targetUserId, privacy: .private)")
                 AppLog.token.error("Token 刷新失败: \(error.localizedDescription, privacy: .public)")
                 if Self.isCredentialRejectionError(error) {
                     notifyTokenRefreshFailed(message: error.localizedDescription)

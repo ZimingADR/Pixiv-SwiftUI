@@ -437,7 +437,13 @@ final class AccountStore: AuthSessionProtocol {
 
     /// 切换当前账户
     func switchAccount(_ account: AccountPersist) async {
+        let switchStart = ProcessInfo.processInfo.systemUptime
+        AppLog.auth.info("[SwitchTrace] switchAccount begin target=\(account.userId, privacy: .private)")
+
         loadTokensFromKeychain(for: account)
+        let afterKeychain = ProcessInfo.processInfo.systemUptime
+        let keychainMs = Int((afterKeychain - switchStart) * 1000)
+
         self.currentAccount = account
         self.isLoggedIn = !account.refreshToken.isEmpty
         self.needsCredentialReloadOnActive = false
@@ -450,10 +456,27 @@ final class AccountStore: AuthSessionProtocol {
             pAbId2: account.webPAbId2
         )
         UserDefaults.standard.set(account.userId, forKey: lastUserIdKey)
+        let afterState = ProcessInfo.processInfo.systemUptime
+        let stateMs = Int((afterState - afterKeychain) * 1000)
+        AppLog.auth.info("[SwitchTrace] switchAccount stateUpdated keychain=\(keychainMs)ms state=\(stateMs)ms isLoggedIn=\(self.isLoggedIn) tokenExpired=\(self.isTokenExpired())")
 
         await onAccountChanged()
+        let afterNotify = ProcessInfo.processInfo.systemUptime
+        let onChangedMs = Int((afterNotify - afterState) * 1000)
+        let beforeIdleMs = Int((afterNotify - switchStart) * 1000)
+        AppLog.auth.info("[SwitchTrace] switchAccount afterOnAccountChanged elapsed=\(onChangedMs)ms total=\(beforeIdleMs)ms")
+
+        DispatchQueue.main.async {
+            let idleMs = Int((ProcessInfo.processInfo.systemUptime - switchStart) * 1000)
+            AppLog.auth.info("[SwitchTrace] mainRunLoopIdle elapsed=\(idleMs)ms")
+        }
+
         if isLoggedIn {
+            let refreshStart = ProcessInfo.processInfo.systemUptime
             await refreshTokenIfExpired()
+            let refreshMs = Int((ProcessInfo.processInfo.systemUptime - refreshStart) * 1000)
+            let totalMs = Int((ProcessInfo.processInfo.systemUptime - switchStart) * 1000)
+            AppLog.auth.info("[SwitchTrace] switchAccount afterRefreshToken refresh=\(refreshMs)ms total=\(totalMs)ms")
         }
     }
 
@@ -479,10 +502,16 @@ final class AccountStore: AuthSessionProtocol {
         accountGeneration &+= 1
 
         // 1. 清理内存缓存
+        let clearStart = ProcessInfo.processInfo.systemUptime
         CacheManager.shared.clearAll()
+        let clearMs = Int((ProcessInfo.processInfo.systemUptime - clearStart) * 1000)
 
         // 2. 通知各 Store 清理内存状态并重新加载数据
+        let postStart = ProcessInfo.processInfo.systemUptime
         NotificationCenter.default.post(name: .accountDidChange, object: nil)
+        let postMs = Int((ProcessInfo.processInfo.systemUptime - postStart) * 1000)
+
+        AppLog.auth.info("[SwitchTrace] onAccountChanged gen=\(self.accountGeneration) clearCache=\(clearMs)ms postNotification=\(postMs)ms")
 
         // 3. 重置导航或其他全局状态
         self.navigationRequest = nil

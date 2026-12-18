@@ -280,6 +280,7 @@ struct IllustRankingPage: View {
                 }
             }
             .onChange(of: accountStore.accountGeneration) { _, _ in
+                AppLog.auth.info("[SwitchTrace] IllustRankingPage.onChange(accountGeneration) gen=\(accountStore.accountGeneration)")
                 navigationRouter?.popToRoot()
                 Task {
                     await loadRankings(forceRefresh: true)

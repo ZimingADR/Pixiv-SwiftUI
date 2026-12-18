@@ -161,9 +161,17 @@ struct ProfilePanelView: View {
                         ForEach(accountStore.accounts) { acc in
                             Button(action: {
                                 if acc.userId != account.userId {
+                                    let tapStart = ProcessInfo.processInfo.systemUptime
+                                    AppLog.auth.info("[SwitchTrace] tap source=profilePanel target=\(acc.userId, privacy: .private) current=\(account.userId, privacy: .private)")
                                     Task {
+                                        let taskDelayMs = Int((ProcessInfo.processInfo.systemUptime - tapStart) * 1000)
+                                        AppLog.auth.info("[SwitchTrace] taskStart delay=\(taskDelayMs)ms target=\(acc.userId, privacy: .private)")
                                         await accountStore.switchAccount(acc)
+                                        let totalMs = Int((ProcessInfo.processInfo.systemUptime - tapStart) * 1000)
+                                        AppLog.auth.info("[SwitchTrace] switchFinished total=\(totalMs)ms target=\(acc.userId, privacy: .private)")
                                     }
+                                } else {
+                                    AppLog.auth.info("[SwitchTrace] tapIgnored sameAccount target=\(acc.userId, privacy: .private)")
                                 }
                             }) {
                                 HStack {
@@ -327,8 +335,12 @@ struct ProfilePanelView: View {
                 await loadCacheSize()
             }
             .pixivNavigationDestinations(using: navigationRouter)
-            .onChange(of: accountStore.accountGeneration) { _, _ in
+            .onChange(of: accountStore.accountGeneration) { _, newValue in
+                AppLog.auth.info("[SwitchTrace] ProfilePanelView observed accountGeneration=\(newValue) current=\(accountStore.currentUserId, privacy: .private)")
                 navigationRouter.popToRoot()
+            }
+            .onChange(of: accountStore.currentAccount?.userId) { oldValue, newValue in
+                AppLog.auth.info("[SwitchTrace] ProfilePanelView observed currentAccount old=\(oldValue ?? "nil", privacy: .private) new=\(newValue ?? "nil", privacy: .private)")
             }
             .environment(\.pixivNavigationRouter, navigationRouter)
         }
@@ -366,8 +378,14 @@ struct ProfilePanelView: View {
             Section("切换账号") {
                 ForEach(accountStore.accounts) { acc in
                     Button(action: {
+                        let tapStart = ProcessInfo.processInfo.systemUptime
+                        AppLog.auth.info("[SwitchTrace] tap source=profilePanelGuest target=\(acc.userId, privacy: .private)")
                         Task {
+                            let taskDelayMs = Int((ProcessInfo.processInfo.systemUptime - tapStart) * 1000)
+                            AppLog.auth.info("[SwitchTrace] taskStart delay=\(taskDelayMs)ms target=\(acc.userId, privacy: .private)")
                             await accountStore.switchAccount(acc)
+                            let totalMs = Int((ProcessInfo.processInfo.systemUptime - tapStart) * 1000)
+                            AppLog.auth.info("[SwitchTrace] switchFinished total=\(totalMs)ms target=\(acc.userId, privacy: .private)")
                         }
                     }) {
                         HStack {
