@@ -175,7 +175,6 @@ private struct RecommendMainList: View {
     let skeletonItemCount: Int
 
     @State private var refreshCompletedToken = 0
-    private let topAnchorID = "recommend-scroll-top"
 
     var body: some View {
         let dynamicColumnCount = ResponsiveGrid.columnCount(
@@ -185,182 +184,66 @@ private struct RecommendMainList: View {
         let availableWidth = containerWidth - 24
         let waterfallWidth = availableWidth > 0 ? availableWidth : nil
 
-        ScrollViewReader { scrollProxy in
-            ScrollView {
-                VStack(spacing: 0) {
-                    Color.clear
-                        .frame(height: 0)
-                        .id(topAnchorID)
-
-                    if !vm.isLoggedIn {
-                        LoginBannerView {
-                            NotificationCenter.default.post(name: .showLoginSheet, object: nil)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.top, 8)
+        ScrollView {
+            VStack(spacing: 0) {
+                if !vm.isLoggedIn {
+                    LoginBannerView {
+                        NotificationCenter.default.post(name: .showLoginSheet, object: nil)
                     }
-
-                    if vm.isLoggedIn {
-                        RecommendPeopleAndTags(
-                            vm: vm,
-                            accountStore: accountStore
-                        )
-                    }
-
-                    HStack {
-                        Text(vm.contentType == .manga
-                             ? String(localized: "漫画")
-                             : (vm.isLoggedIn ? String(localized: "插画") : String(localized: "热门")))
-                            .font(.headline)
-                            .foregroundColor(.primary)
-                        Spacer()
-                    }
-                    .padding(.horizontal)
+                    .padding(.horizontal, 12)
                     .padding(.top, 8)
-                    .padding(.bottom, 4)
+                }
 
-                    RecommendIllustSection(
+                if vm.isLoggedIn {
+                    RecommendPeopleAndTags(
                         vm: vm,
-                        settingStore: settingStore,
-                        themeManager: themeManager,
-                        prefetchTracker: prefetchTracker,
-                        dynamicColumnCount: dynamicColumnCount,
-                        waterfallWidth: waterfallWidth,
-                        skeletonItemCount: skeletonItemCount,
-                        retryLoading: {
-                            Task {
-                                await vm.loadMoreData()
-                            }
-                        }
+                        accountStore: accountStore
                     )
                 }
-            }
-            .refreshable {
-                let startTime = Date()
-                let outerCancelled = Task.isCancelled
-                AppLog.ui.debug("[RecommendRefresh] RecommendView refreshable start outerCancelled=\(outerCancelled)")
-                await Task {
-                    await vm.refreshAll()
-                }.value
-                refreshCompletedToken &+= 1
-                let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
-                AppLog.ui.debug("[RecommendRefresh] RecommendView refreshable end outerCancelled=\(Task.isCancelled) elapsedMs=\(elapsedMs)")
-            }
-            .recoverRefreshTopInsetIfNeeded(refreshCompletedToken: refreshCompletedToken) {
-                withAnimation(.easeOut(duration: 0.22)) {
-                    scrollProxy.scrollTo(topAnchorID, anchor: .top)
+
+                HStack {
+                    Text(vm.contentType == .manga
+                         ? String(localized: "漫画")
+                         : (vm.isLoggedIn ? String(localized: "插画") : String(localized: "热门")))
+                        .font(.headline)
+                        .foregroundColor(.primary)
+                    Spacer()
                 }
+                .padding(.horizontal)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
+
+                RecommendIllustSection(
+                    vm: vm,
+                    settingStore: settingStore,
+                    themeManager: themeManager,
+                    prefetchTracker: prefetchTracker,
+                    dynamicColumnCount: dynamicColumnCount,
+                    waterfallWidth: waterfallWidth,
+                    skeletonItemCount: skeletonItemCount,
+                    retryLoading: {
+                        Task {
+                            await vm.loadMoreData()
+                        }
+                    }
+                )
             }
         }
+        .refreshable {
+            let startTime = Date()
+            let outerCancelled = Task.isCancelled
+            AppLog.ui.debug("[RecommendRefresh] RecommendView refreshable start outerCancelled=\(outerCancelled)")
+            await Task {
+                await vm.refreshAll()
+            }.value
+            refreshCompletedToken &+= 1
+            let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
+            AppLog.ui.debug("[RecommendRefresh] RecommendView refreshable end outerCancelled=\(Task.isCancelled) elapsedMs=\(elapsedMs)")
+        }
+        .recoverRefreshTopInsetIfNeeded(refreshCompletedToken: refreshCompletedToken, source: "RecommendView")
         .illustDetailNavigationSourceScope()
     }
 }
-
-private extension View {
-    @ViewBuilder
-    func recoverRefreshTopInsetIfNeeded(
-        refreshCompletedToken: Int,
-        onRecoverTop: @escaping () -> Void
-    ) -> some View {
-        #if os(iOS)
-        if #available(iOS 18.0, *) {
-            modifier(
-                RefreshTopInsetRecoveryModifier(
-                    refreshCompletedToken: refreshCompletedToken,
-                    onRecoverTop: onRecoverTop
-                )
-            )
-        } else {
-            self
-        }
-        #else
-        self
-        #endif
-    }
-}
-
-#if os(iOS)
-@available(iOS 18.0, *)
-private struct RefreshTopInsetRecoveryModifier: ViewModifier {
-    private struct TopMetrics: Equatable {
-        let offsetY: CGFloat
-        let topInset: CGFloat
-        let visibleMinY: CGFloat
-
-        var relativeOffset: CGFloat {
-            offsetY + topInset
-        }
-    }
-
-    let refreshCompletedToken: Int
-    let onRecoverTop: () -> Void
-
-    @State private var metrics = TopMetrics(offsetY: 0, topInset: 0, visibleMinY: 0)
-    @State private var baselineTopInset: CGFloat = 0
-    @State private var scrollPhase: ScrollPhase = .idle
-    @State private var pendingRecovery = false
-    @State private var recoveryTask: Task<Void, Never>?
-
-    func body(content: Content) -> some View {
-        content
-            .onScrollGeometryChange(for: TopMetrics.self) { geometry in
-                TopMetrics(
-                    offsetY: geometry.contentOffset.y,
-                    topInset: geometry.contentInsets.top,
-                    visibleMinY: geometry.visibleRect.minY
-                )
-            } action: { _, newMetrics in
-                metrics = newMetrics
-                if !pendingRecovery, scrollPhase == .idle, abs(newMetrics.relativeOffset) <= 2, newMetrics.topInset > 0 {
-                    baselineTopInset = newMetrics.topInset
-                }
-                if pendingRecovery, newMetrics.relativeOffset > 2 {
-                    pendingRecovery = false
-                    recoveryTask?.cancel()
-                    recoveryTask = nil
-                }
-            }
-            .onScrollPhaseChange { _, newPhase in
-                scrollPhase = newPhase
-                if pendingRecovery, newPhase == .idle {
-                    scheduleEvaluation(delayMilliseconds: 150)
-                }
-            }
-            .onChange(of: refreshCompletedToken) { _, _ in
-                pendingRecovery = true
-                scheduleEvaluation(delayMilliseconds: 350)
-            }
-            .onDisappear {
-                recoveryTask?.cancel()
-                recoveryTask = nil
-            }
-    }
-
-    private func scheduleEvaluation(delayMilliseconds: Int) {
-        recoveryTask?.cancel()
-        recoveryTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(delayMilliseconds))
-            guard !Task.isCancelled else { return }
-            evaluateRecovery()
-        }
-    }
-
-    private func evaluateRecovery() {
-        guard pendingRecovery else { return }
-        AppLog.ui.debug("[RecommendRefresh] post-refresh geometry phase=\(String(describing: scrollPhase)) offsetY=\(Int(metrics.offsetY)) topInset=\(Int(metrics.topInset)) baselineTopInset=\(Int(baselineTopInset)) relOffset=\(Int(metrics.relativeOffset)) visibleMinY=\(Int(metrics.visibleMinY))")
-        guard scrollPhase == .idle else { return }
-
-        let stuckOverscroll = metrics.relativeOffset < -2
-        let stuckElevatedInset = baselineTopInset > 0 && metrics.topInset > baselineTopInset + 10
-        pendingRecovery = false
-
-        if stuckOverscroll || stuckElevatedInset {
-            AppLog.ui.debug("[RecommendRefresh] triggering top recovery stuckOverscroll=\(stuckOverscroll) stuckElevatedInset=\(stuckElevatedInset)")
-            onRecoverTop()
-        }
-    }
-}
-#endif
 
 private struct RecommendPeopleAndTags: View {
     let vm: RecommendViewModel

@@ -18,6 +18,7 @@ struct BookmarksPage: View {
     @State private var filteredBookmarksCache: [Illusts] = []
     @State private var blurredIDs: Set<Int> = []
     @State private var containerWidth: CGFloat = 0
+    @State private var refreshCompletedToken = 0
 
     private let cache = CacheManager.shared
 
@@ -206,9 +207,11 @@ struct BookmarksPage: View {
                 await Task {
                     await store.refreshBookmarks()
                 }.value
+                refreshCompletedToken &+= 1
                 let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
                 AppLog.bookmark.debug("[RecommendRefresh] BookmarksPage refreshable end outerCancelled=\(Task.isCancelled) elapsedMs=\(elapsedMs)")
             }
+            .recoverRefreshTopInsetIfNeeded(refreshCompletedToken: refreshCompletedToken, source: "BookmarksPage")
             .illustDetailNavigationSourceScope()
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
