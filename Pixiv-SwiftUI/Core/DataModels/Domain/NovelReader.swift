@@ -386,11 +386,16 @@ struct IllustMini: Codable {
     }
 }
 
-struct NovelReaderSettings: Codable {
+struct NovelReaderSettings: Codable, Equatable, Sendable {
+    static let minFontSize: CGFloat = 8
+    static let maxFontSize: CGFloat = 30
+    static let fontSizeRange: ClosedRange<CGFloat> = minFontSize...maxFontSize
+
     var fontSize: CGFloat = 16
     var lineHeight: CGFloat = 1.8
     var theme: ReaderTheme = .system
     var fontFamily: ReaderFontFamily = .default
+    var customFontId: String?
     var horizontalPadding: CGFloat = 16
     var translationDisplayMode: TranslationDisplayMode = .translationOnly
     var firstLineIndent: Bool = true
@@ -400,39 +405,168 @@ struct NovelReaderSettings: Codable {
         case lineHeight
         case theme
         case fontFamily
+        case customFontId
         case horizontalPadding
         case translationDisplayMode
         case firstLineIndent
     }
+
+    init(
+        fontSize: CGFloat = 16,
+        lineHeight: CGFloat = 1.8,
+        theme: ReaderTheme = .system,
+        fontFamily: ReaderFontFamily = .default,
+        customFontId: String? = nil,
+        horizontalPadding: CGFloat = 16,
+        translationDisplayMode: TranslationDisplayMode = .translationOnly,
+        firstLineIndent: Bool = true
+    ) {
+        self.fontSize = Self.clampedFontSize(fontSize)
+        self.lineHeight = lineHeight
+        self.theme = theme
+        self.fontFamily = fontFamily
+        self.customFontId = customFontId
+        self.horizontalPadding = horizontalPadding
+        self.translationDisplayMode = translationDisplayMode
+        self.firstLineIndent = firstLineIndent
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedFontSize = try container.decodeIfPresent(CGFloat.self, forKey: .fontSize) ?? 16
+        fontSize = Self.clampedFontSize(decodedFontSize)
+        lineHeight = try container.decodeIfPresent(CGFloat.self, forKey: .lineHeight) ?? 1.8
+
+        if let themeRaw = try container.decodeIfPresent(String.self, forKey: .theme),
+           let decodedTheme = ReaderTheme(rawValue: themeRaw) {
+            theme = decodedTheme
+        } else {
+            theme = .system
+        }
+
+        if let familyRaw = try container.decodeIfPresent(String.self, forKey: .fontFamily),
+           let decodedFamily = ReaderFontFamily(rawValue: familyRaw) {
+            fontFamily = decodedFamily
+        } else {
+            fontFamily = .default
+        }
+
+        customFontId = try container.decodeIfPresent(String.self, forKey: .customFontId)
+        horizontalPadding = try container.decodeIfPresent(CGFloat.self, forKey: .horizontalPadding) ?? 16
+
+        if let modeRaw = try container.decodeIfPresent(String.self, forKey: .translationDisplayMode),
+           let decodedMode = TranslationDisplayMode(rawValue: modeRaw) {
+            translationDisplayMode = decodedMode
+        } else {
+            translationDisplayMode = .translationOnly
+        }
+
+        firstLineIndent = try container.decodeIfPresent(Bool.self, forKey: .firstLineIndent) ?? true
+    }
+
+    static func clampedFontSize(_ value: CGFloat) -> CGFloat {
+        min(max(value, minFontSize), maxFontSize)
+    }
+
+    func resolvedFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        NovelFontManager.resolveSwiftUIFont(
+            family: fontFamily,
+            customFontId: customFontId,
+            size: size,
+            weight: weight
+        )
+    }
 }
 
-enum ReaderFontFamily: String, Codable, CaseIterable {
-    case `default`
-    case serif
+enum ReaderFontFamily: String, Codable, CaseIterable, Sendable {
+    case `default` = "default"
+    case serif = "serif"
+    case kaiti = "kaiti"
+    case yuanti = "yuanti"
+    case lxgwWenKaiScreen = "lxgwWenKaiScreen"
+    case lxgwWenKaiLite = "lxgwWenKaiLite"
+    case sourceHanSerifCN = "sourceHanSerifCN"
+    case custom = "custom"
+
+    static var systemFamilies: [ReaderFontFamily] {
+        [.default, .serif, .kaiti, .yuanti]
+    }
+
+    static var openSourceFamilies: [ReaderFontFamily] {
+        [.lxgwWenKaiScreen, .lxgwWenKaiLite, .sourceHanSerifCN]
+    }
+
+    var isSystemAssetFont: Bool {
+        switch self {
+        case .serif, .kaiti, .yuanti:
+            return true
+        default:
+            return false
+        }
+    }
+
+    var isDownloadableOpenSourceFont: Bool {
+        switch self {
+        case .lxgwWenKaiScreen, .lxgwWenKaiLite, .sourceHanSerifCN:
+            return true
+        default:
+            return false
+        }
+    }
 
     var displayName: String {
         switch self {
-        case .default: return "系统默认"
-        case .serif: return "宋体 / 衬线"
+        case .default:
+            return "系统默认"
+        case .serif:
+            return "宋体 (Songti SC)"
+        case .kaiti:
+            return "楷体 (Kaiti SC)"
+        case .yuanti:
+            return "圆体 (Yuanti SC)"
+        case .lxgwWenKaiScreen:
+            return "霞鹜文楷 屏幕阅读版"
+        case .lxgwWenKaiLite:
+            return "霞鹜文楷 Lite"
+        case .sourceHanSerifCN:
+            return "思源宋体 CN"
+        case .custom:
+            return "本地导入字体"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .default:
+            return "跟随系统默认无衬线字体"
+        case .serif:
+            return "苹果系统按需下载 · 经典衬线"
+        case .kaiti:
+            return "苹果系统按需下载 · 温润楷书"
+        case .yuanti:
+            return "苹果系统按需下载 · 柔和圆体"
+        case .lxgwWenKaiScreen:
+            return "约 24.9 MB · 屏幕阅读优化，字形清晰"
+        case .lxgwWenKaiLite:
+            return "约 13.3 MB · 轻量化常用字版"
+        case .sourceHanSerifCN:
+            return "约 11.1 MB · 简体中文子集，印刷感衬线"
+        case .custom:
+            return "从文件导入 .ttf / .otf / .ttc"
         }
     }
 
     func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        switch self {
-        case .default:
-            return .system(size: size, weight: weight, design: .default)
-        case .serif:
-            #if os(iOS)
-            // iOS .serif design 不支持 CJK，需要手动指定系统衬线字体
-            return .custom("Songti SC", size: size).weight(weight)
-            #else
-            return .system(size: size, weight: weight, design: .serif)
-            #endif
-        }
+        NovelFontManager.resolveSwiftUIFont(
+            family: self,
+            customFontId: nil,
+            size: size,
+            weight: weight
+        )
     }
 }
 
-enum ReaderTheme: String, Codable, CaseIterable {
+enum ReaderTheme: String, Codable, CaseIterable, Sendable {
     case light
     case dark
     case system
@@ -464,7 +598,7 @@ enum ReaderTheme: String, Codable, CaseIterable {
     }
 }
 
-enum TranslationDisplayMode: String, Codable, CaseIterable {
+enum TranslationDisplayMode: String, Codable, CaseIterable, Sendable {
     case translationOnly
     case bilingual
 
