@@ -231,11 +231,7 @@ final class RecommendViewModel {
         requestGeneration = accountStore.accountGeneration
         resetIllusts()
         error = nil
-        recommendedUsersStore.users = []
-        recommendedUsersStore.nextUrl = nil
-        recommendedUsersStore.error = nil
-        recommendedUsersStore.isLoading = true
-        searchStore.clearMemoryCache()
+        AppLog.ui.debug("[RecommendSwitch] RecommendViewModel resetForAccountChange accountGen=\(accountStore.accountGeneration) isLoggedIn=\(isLoggedIn) isWebLoggedIn=\(accountStore.isWebLoggedIn) usersCount=\(recommendedUsersStore.users.count) usersLoading=\(recommendedUsersStore.isLoading) tagGroupsCount=\(searchStore.recommendByTagGroups.count) tagsLoading=\(searchStore.isLoadingRecommendedTags)")
     }
 
     private func filteredProjection(from source: [Illusts]) -> [Illusts] {
