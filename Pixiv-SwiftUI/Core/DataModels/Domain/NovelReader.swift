@@ -388,7 +388,7 @@ struct IllustMini: Codable {
 
 struct NovelReaderSettings: Codable, Equatable, Sendable {
     static let minFontSize: CGFloat = 8
-    static let maxFontSize: CGFloat = 30
+    static let maxFontSize: CGFloat = 36
     static let fontSizeRange: ClosedRange<CGFloat> = minFontSize...maxFontSize
 
     var fontSize: CGFloat = 16

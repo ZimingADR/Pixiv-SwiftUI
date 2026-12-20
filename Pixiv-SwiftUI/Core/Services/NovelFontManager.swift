@@ -274,7 +274,7 @@ final class NovelFontManager {
     func font(forImportedFont imported: ImportedReaderFont, size: CGFloat) -> Font {
         _ = registrationRevision
         if Self.platformFontInfo(named: imported.postScriptName, size: size) != nil {
-            return .custom(imported.postScriptName, size: size)
+            return .custom(imported.postScriptName, fixedSize: size)
         }
         return .system(size: size)
     }
@@ -297,7 +297,7 @@ final class NovelFontManager {
                 preferBold: preferBold,
                 size: clampedSize
             ) {
-                return .custom(matchedName, size: clampedSize)
+                return .custom(matchedName, fixedSize: clampedSize)
             }
             #if os(macOS)
             if family == .serif {
@@ -311,7 +311,7 @@ final class NovelFontManager {
                !postScriptName.isEmpty,
                platformFontInfo(named: postScriptName, size: clampedSize) != nil {
                 // 单字重自定义字体不链式调用 .weight(...)，避免 iOS 静默回退到系统苹方
-                return .custom(postScriptName, size: clampedSize)
+                return .custom(postScriptName, fixedSize: clampedSize)
             }
             return .system(size: clampedSize, weight: weight, design: .default)
         case .custom:
@@ -322,7 +322,7 @@ final class NovelFontManager {
             if let postScriptName,
                !postScriptName.isEmpty,
                platformFontInfo(named: postScriptName, size: clampedSize) != nil {
-                return .custom(postScriptName, size: clampedSize)
+                return .custom(postScriptName, fixedSize: clampedSize)
             }
             return .system(size: clampedSize, weight: weight, design: .default)
         }

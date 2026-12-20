@@ -98,17 +98,9 @@ struct NovelReaderSettingsView: View {
     }
 
     private var fontSizeRow: some View {
-        HStack(spacing: 8) {
+        HStack {
             Text("字号")
-                .frame(width: 44, alignment: .leading)
-            Button {
-                store.settings.fontSize = NovelReaderSettings.clampedFontSize(store.settings.fontSize - 1)
-            } label: {
-                Image(systemName: "minus.circle")
-            }
-            .buttonStyle(.plain)
-            .disabled(store.settings.fontSize <= NovelReaderSettings.minFontSize)
-
+                .frame(width: 60, alignment: .leading)
             Slider(
                 value: Binding(
                     get: { store.settings.fontSize },
@@ -117,19 +109,10 @@ struct NovelReaderSettingsView: View {
                 in: NovelReaderSettings.fontSizeRange,
                 step: 1
             )
-
-            Button {
-                store.settings.fontSize = NovelReaderSettings.clampedFontSize(store.settings.fontSize + 1)
-            } label: {
-                Image(systemName: "plus.circle")
-            }
-            .buttonStyle(.plain)
-            .disabled(store.settings.fontSize >= NovelReaderSettings.maxFontSize)
-
             Text("\(Int(store.settings.fontSize))pt")
                 .foregroundColor(.secondary)
                 .font(.system(.body, design: .monospaced))
-                .frame(width: 46, alignment: .trailing)
+                .frame(width: 50, alignment: .trailing)
         }
     }
 
