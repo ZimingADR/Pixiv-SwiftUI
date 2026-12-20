@@ -79,17 +79,21 @@ final class RecommendViewModel {
     // MARK: - Refresh
 
     func refreshAll() async {
+        let startTime = Date()
+        AppLog.ui.debug("[RecommendRefresh] refreshAll start isLoggedIn=\(isLoggedIn) isWebLoggedIn=\(accountStore.isWebLoggedIn) isCancelled=\(Task.isCancelled)")
         if isLoggedIn {
-            async let illustsTask = refreshIllusts()
+            async let illustsTask = refreshIllusts(forceRefresh: true)
             async let usersTask = recommendedUsersStore.refreshUsers()
             async let tagsTask: Void = accountStore.isWebLoggedIn ? searchStore.fetchRecommendedTags(forceRefresh: true) : ()
             _ = await (illustsTask, usersTask, tagsTask)
         } else {
-            _ = await refreshIllusts()
+            _ = await refreshIllusts(forceRefresh: true)
         }
+        let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
+        AppLog.ui.debug("[RecommendRefresh] refreshAll end isCancelled=\(Task.isCancelled) elapsedMs=\(elapsedMs)")
     }
 
-    func refreshIllusts(forceRefresh: Bool = false) async {
+    func refreshIllusts(forceRefresh: Bool = true) async {
         let requestGeneration = accountStore.accountGeneration
         let requestUserId = accountStore.currentUserId
         let requestIsLoggedIn = accountStore.isLoggedIn
@@ -101,13 +105,16 @@ final class RecommendViewModel {
         self.requestGeneration = requestGeneration
         error = nil
         isLoading = true
+        AppLog.ui.debug("[RecommendRefresh] refreshIllusts start forceRefresh=\(forceRefresh) isCancelled=\(Task.isCancelled) reqGen=\(requestGeneration)")
 
         do {
             let result: (illusts: [Illusts], nextUrl: String?)
 
             if !forceRefresh, let cached: ([Illusts], String?) = cache.get(forKey: requestCacheKey) {
+                AppLog.ui.debug("[RecommendRefresh] refreshIllusts cache hit key=\(requestCacheKey, privacy: .public) count=\(cached.0.count)")
                 result = cached
             } else {
+                AppLog.ui.debug("[RecommendRefresh] refreshIllusts fetching network forceRefresh=\(forceRefresh) key=\(requestCacheKey, privacy: .public)")
                 if requestContentType == .manga {
                     if requestIsLoggedIn {
                         result = try await PixivAPI.shared.mangaAPI.getRecommendedManga()
@@ -129,12 +136,16 @@ final class RecommendViewModel {
                     userId: requestUserId,
                     isLoggedIn: requestIsLoggedIn,
                     contentType: requestContentType
-                ) else { return }
+                ) else {
+                    AppLog.ui.debug("[RecommendRefresh] refreshIllusts discard stale reqGen=\(requestGeneration) curGen=\(accountStore.accountGeneration)")
+                    return
+                }
 
                 replaceIllusts(with: result.illusts)
                 nextUrl = result.nextUrl
                 hasMoreData = result.nextUrl != nil
                 isLoading = false
+                AppLog.ui.debug("[RecommendRefresh] refreshIllusts succeeded count=\(result.illusts.count) reqGen=\(requestGeneration)")
 
                 cache.set((illusts, result.nextUrl), forKey: requestCacheKey, expiration: expiration)
                 ImageURLHelper.prefetchImages(from: illusts, quality: settingStore.userSetting.feedPreviewQuality, offset: 6)
@@ -146,8 +157,18 @@ final class RecommendViewModel {
                     userId: requestUserId,
                     isLoggedIn: requestIsLoggedIn,
                     contentType: requestContentType
-                ) else { return }
+                ) else {
+                    AppLog.ui.debug("[RecommendRefresh] refreshIllusts discard stale error reqGen=\(requestGeneration) curGen=\(accountStore.accountGeneration)")
+                    return
+                }
 
+                if error is CancellationError {
+                    AppLog.ui.debug("[RecommendRefresh] refreshIllusts cancelled reqGen=\(requestGeneration)")
+                    isLoading = false
+                    return
+                }
+
+                AppLog.ui.error("[RecommendRefresh] refreshIllusts failed: \(error.localizedDescription, privacy: .public)")
                 self.error = "刷新失败: \(error.localizedDescription)"
                 isLoading = false
             }

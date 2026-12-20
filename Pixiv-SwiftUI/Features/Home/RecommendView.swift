@@ -42,9 +42,7 @@ struct RecommendView: View {
 
         return NavigationStack(path: $navigationRouter.path) {
             GeometryReader { proxy in
-                VStack(spacing: 0) {
-                    mainList(containerWidth: proxy.size.width)
-                }
+                mainList(containerWidth: proxy.size.width)
             }
             #if os(macOS)
             .background(Color(nsColor: .windowBackgroundColor))
@@ -234,10 +232,14 @@ private struct RecommendMainList: View {
                 )
             }
         }
-        .illustDetailNavigationSourceScope()
         .refreshable {
+            let startTime = Date()
+            AppLog.ui.debug("[RecommendRefresh] RecommendView refreshable start isCancelled=\(Task.isCancelled)")
             await vm.refreshAll()
+            let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
+            AppLog.ui.debug("[RecommendRefresh] RecommendView refreshable end isCancelled=\(Task.isCancelled) elapsedMs=\(elapsedMs)")
         }
+        .illustDetailNavigationSourceScope()
     }
 }
 
