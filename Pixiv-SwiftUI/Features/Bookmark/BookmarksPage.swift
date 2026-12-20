@@ -17,6 +17,7 @@ struct BookmarksPage: View {
     @State private var prefetchTracker = PrefetchTracker()
     @State private var filteredBookmarksCache: [Illusts] = []
     @State private var blurredIDs: Set<Int> = []
+    @State private var containerWidth: CGFloat = 0
 
     private let cache = CacheManager.shared
 
@@ -118,13 +119,12 @@ struct BookmarksPage: View {
     }
 
     private var bookmarksContent: some View {
-        GeometryReader { proxy in
-            let dynamicColumnCount = ResponsiveGrid.columnCount(for: proxy.size.width, userSetting: settingStore.userSetting)
-            let horizontalPadding: CGFloat = 24
-            let availableWidth = proxy.size.width - horizontalPadding
-            let waterfallWidth = availableWidth > 0 ? availableWidth : nil
+        let dynamicColumnCount = ResponsiveGrid.columnCount(for: containerWidth, userSetting: settingStore.userSetting)
+        let horizontalPadding: CGFloat = 24
+        let availableWidth = containerWidth - horizontalPadding
+        let waterfallWidth = availableWidth > 0 ? availableWidth : nil
 
-            ScrollView {
+        return ScrollView {
                 VStack(spacing: 12) {
                     if store.isLoadingBookmarks && store.bookmarks.isEmpty {
                         SkeletonIllustWaterfallGrid(
@@ -200,9 +200,23 @@ struct BookmarksPage: View {
                 }
             }
             .refreshable {
-                await store.refreshBookmarks()
+                let startTime = Date()
+                let outerCancelled = Task.isCancelled
+                AppLog.bookmark.debug("[RecommendRefresh] BookmarksPage refreshable start outerCancelled=\(outerCancelled)")
+                await Task {
+                    await store.refreshBookmarks()
+                }.value
+                let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
+                AppLog.bookmark.debug("[RecommendRefresh] BookmarksPage refreshable end outerCancelled=\(Task.isCancelled) elapsedMs=\(elapsedMs)")
             }
             .illustDetailNavigationSourceScope()
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { newWidth in
+                if newWidth > 0, abs(containerWidth - newWidth) > 0.5 {
+                    containerWidth = newWidth
+                }
+            }
             .navigationTitle(initialRestrict == nil ? String(localized: "收藏") : (initialRestrict == "public" ? String(localized: "公开收藏") : String(localized: "非公开收藏")))
             .pixivNavigationDestinations(using: navigationRouter)
             .onChange(of: accountStore.navigationRequest, initial: true) { _, newValue in
@@ -231,7 +245,6 @@ struct BookmarksPage: View {
                     }
                 }
             }
-        }
     }
 
     var body: some View {
