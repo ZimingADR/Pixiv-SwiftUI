@@ -85,9 +85,12 @@ final class RecommendViewModel {
             async let illustsTask = refreshIllusts(forceRefresh: true)
             async let usersTask = recommendedUsersStore.refreshUsers()
             async let tagsTask: Void = accountStore.isWebLoggedIn ? searchStore.fetchRecommendedTags(forceRefresh: true) : ()
-            _ = await (illustsTask, usersTask, tagsTask)
+            async let minDuration: Void = Task.sleep(for: .milliseconds(500))
+            _ = try? await (illustsTask, usersTask, tagsTask, minDuration)
         } else {
-            _ = await refreshIllusts(forceRefresh: true)
+            async let illustsTask = refreshIllusts(forceRefresh: true)
+            async let minDuration: Void = Task.sleep(for: .milliseconds(500))
+            _ = try? await (illustsTask, minDuration)
         }
         let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
         AppLog.ui.debug("[RecommendRefresh] refreshAll end isCancelled=\(Task.isCancelled) elapsedMs=\(elapsedMs)")

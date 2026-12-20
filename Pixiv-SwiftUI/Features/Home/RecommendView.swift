@@ -15,6 +15,7 @@ struct RecommendView: View {
 
     /// 预取进度追踪器（引用类型，避免 @State 触发不必要的视图重绘）
     @State private var prefetchTracker = PrefetchTracker()
+    @State private var containerWidth: CGFloat = 0
 
     private var skeletonItemCount: Int {
         #if os(macOS)
@@ -24,30 +25,28 @@ struct RecommendView: View {
         #endif
     }
 
-    private func mainList(containerWidth: CGFloat) -> some View {
-        RecommendMainList(
-            vm: vm,
-            accountStore: accountStore,
-            settingStore: settingStore,
-            themeManager: themeManager,
-            prefetchTracker: prefetchTracker,
-            containerWidth: containerWidth,
-            skeletonItemCount: skeletonItemCount,
-            retryLoading: retryLoading
-        )
-    }
-
     var body: some View {
         @Bindable var navigationRouter = navigationRouter
 
         return NavigationStack(path: $navigationRouter.path) {
-            GeometryReader { proxy in
-                mainList(containerWidth: proxy.size.width)
+            RecommendMainList(
+                vm: vm,
+                accountStore: accountStore,
+                settingStore: settingStore,
+                themeManager: themeManager,
+                prefetchTracker: prefetchTracker,
+                containerWidth: containerWidth,
+                skeletonItemCount: skeletonItemCount
+            )
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { newWidth in
+                if newWidth > 0, abs(containerWidth - newWidth) > 0.5 {
+                    containerWidth = newWidth
+                }
             }
             #if os(macOS)
             .background(Color(nsColor: .windowBackgroundColor))
-            #else
-            .background(Color(.systemBackground))
             #endif
             .navigationTitle(String(localized: "推荐"))
             .toolbar {
@@ -164,13 +163,6 @@ struct RecommendView: View {
             .environment(\.pixivNavigationRouter, navigationRouter)
         }
     }
-
-    private func retryLoading() {
-        Task {
-            await vm.loadMoreData()
-        }
-    }
-
 }
 
 private struct RecommendMainList: View {
@@ -181,7 +173,6 @@ private struct RecommendMainList: View {
     let prefetchTracker: PrefetchTracker
     let containerWidth: CGFloat
     let skeletonItemCount: Int
-    let retryLoading: () -> Void
 
     var body: some View {
         let dynamicColumnCount = ResponsiveGrid.columnCount(
@@ -228,16 +219,23 @@ private struct RecommendMainList: View {
                     dynamicColumnCount: dynamicColumnCount,
                     waterfallWidth: waterfallWidth,
                     skeletonItemCount: skeletonItemCount,
-                    retryLoading: retryLoading
+                    retryLoading: {
+                        Task {
+                            await vm.loadMoreData()
+                        }
+                    }
                 )
             }
         }
         .refreshable {
             let startTime = Date()
-            AppLog.ui.debug("[RecommendRefresh] RecommendView refreshable start isCancelled=\(Task.isCancelled)")
-            await vm.refreshAll()
+            let outerCancelled = Task.isCancelled
+            AppLog.ui.debug("[RecommendRefresh] RecommendView refreshable start outerCancelled=\(outerCancelled)")
+            await Task {
+                await vm.refreshAll()
+            }.value
             let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
-            AppLog.ui.debug("[RecommendRefresh] RecommendView refreshable end isCancelled=\(Task.isCancelled) elapsedMs=\(elapsedMs)")
+            AppLog.ui.debug("[RecommendRefresh] RecommendView refreshable end outerCancelled=\(Task.isCancelled) elapsedMs=\(elapsedMs)")
         }
         .illustDetailNavigationSourceScope()
     }
@@ -481,8 +479,7 @@ struct LoginBannerView: View {
         themeManager: theme,
         prefetchTracker: PrefetchTracker(),
         containerWidth: 360,
-        skeletonItemCount: 4,
-        retryLoading: {}
+        skeletonItemCount: 4
     )
     .environment(theme)
 }
