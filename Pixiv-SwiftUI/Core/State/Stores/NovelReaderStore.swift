@@ -21,10 +21,16 @@ final class NovelReaderSettingsCenter {
             let fontChanged = oldValue.fontFamily != settings.fontFamily
                 || oldValue.customFontId != settings.customFontId
             let sizeChanged = oldValue.fontSize != settings.fontSize
+            let conversionChanged = oldValue.chineseConversion != settings.chineseConversion
             if fontChanged || sizeChanged {
                 let diag = NovelFontManager.shared.diagnostic(for: settings)
                 AppLog.novel.info(
                     "[NovelFont] 设置变更 size=\(Int(oldValue.fontSize))->\(Int(settings.fontSize)) family=\(oldValue.fontFamily.rawValue)->\(settings.fontFamily.rawValue) customId=\(settings.customFontId ?? "nil") requested=\(diag.requestedName) actualFont=\(diag.actualFontName) actualFamily=\(diag.actualFamilyName) fallback=\(diag.didFallbackToSystem)"
+                )
+            }
+            if conversionChanged {
+                AppLog.novel.info(
+                    "[NovelReader] 繁简转换变更 mode=\(oldValue.chineseConversion.rawValue)->\(settings.chineseConversion.rawValue)"
                 )
             }
         }

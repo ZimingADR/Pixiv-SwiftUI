@@ -51,7 +51,8 @@ struct NovelSpanRenderer: View {
                 customFontId: store.settings.customFontId,
                 textColor: textColor,
                 displayMode: store.settings.translationDisplayMode,
-                firstLineIndent: store.settings.firstLineIndent
+                firstLineIndent: store.settings.firstLineIndent,
+                chineseConversion: store.settings.chineseConversion
             )
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, paragraphSpacing / 2)
@@ -76,7 +77,7 @@ struct NovelSpanRenderer: View {
 
     @ViewBuilder
     private var chapterView: some View {
-        Text(span.content)
+        Text(ChineseScriptConverter.convert(span.content, mode: store.settings.chineseConversion))
             .font(fontManager.font(for: store.settings, size: store.settings.fontSize + 2, weight: .bold))
             .foregroundColor(textColor)
             .frame(maxWidth: .infinity, alignment: .center)
@@ -195,10 +196,11 @@ struct NovelSpanRenderer: View {
     }
 
     private var jumpUriView: some View {
-        Group {
+        let displayText = ChineseScriptConverter.convert(span.content, mode: store.settings.chineseConversion)
+        return Group {
             if let metadata = span.metadata,
                let url = metadata["url"] as? String {
-                Text(span.content)
+                Text(displayText)
                     .font(fontManager.font(for: store.settings, size: store.settings.fontSize))
                     .foregroundColor(themeManager.currentColor)
                     .underline()
@@ -206,7 +208,7 @@ struct NovelSpanRenderer: View {
                         onLinkTap(url)
                     }
             } else {
-                Text(span.content)
+                Text(displayText)
                     .font(fontManager.font(for: store.settings, size: store.settings.fontSize))
                     .foregroundColor(textColor)
             }
@@ -218,16 +220,18 @@ struct NovelSpanRenderer: View {
             if let metadata = span.metadata,
                let baseText = metadata["baseText"] as? String,
                let rubyText = metadata["rubyText"] as? String {
+                let convertedBase = ChineseScriptConverter.convert(baseText, mode: store.settings.chineseConversion)
+                let convertedRuby = ChineseScriptConverter.convert(rubyText, mode: store.settings.chineseConversion)
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(baseText)
+                    Text(convertedBase)
                         .font(fontManager.font(for: store.settings, size: store.settings.fontSize))
-                    Text(rubyText)
+                    Text(convertedRuby)
                         .font(fontManager.font(for: store.settings, size: max(6, store.settings.fontSize * 0.6)))
                         .foregroundColor(.secondary)
                 }
                 .foregroundColor(textColor)
             } else {
-                Text(span.content)
+                Text(ChineseScriptConverter.convert(span.content, mode: store.settings.chineseConversion))
                     .font(fontManager.font(for: store.settings, size: store.settings.fontSize))
                     .foregroundColor(textColor)
             }

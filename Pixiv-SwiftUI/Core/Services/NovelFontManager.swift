@@ -184,6 +184,9 @@ final class NovelFontManager {
     @ObservationIgnored
     private var activeDownloaders: [ReaderFontFamily: FontFileDownloader] = [:]
 
+    @ObservationIgnored
+    private var activeSystemCancelFlags: [ReaderFontFamily: OSAllocatedUnfairLock<Bool>] = [:]
+
     private init() {
         let supportDir = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.temporaryDirectory
@@ -571,6 +574,9 @@ final class NovelFontManager {
     func cancelDownload(_ family: ReaderFontFamily) {
         activeDownloaders[family]?.cancel()
         activeDownloaders[family] = nil
+        if let cancelFlag = activeSystemCancelFlags.removeValue(forKey: family) {
+            cancelFlag.withLock { $0 = true }
+        }
         downloadTasks[family]?.cancel()
         downloadTasks[family] = nil
         downloadStates[family] = .idle
@@ -586,10 +592,27 @@ final class NovelFontManager {
         }
 
         let startClock = ContinuousClock.now
+        let cancelFlag = OSAllocatedUnfairLock(initialState: false)
+        activeSystemCancelFlags[family] = cancelFlag
+        defer {
+            activeSystemCancelFlags.removeValue(forKey: family)
+        }
+
         downloadStates[family] = .downloading(progress: 0, receivedBytes: 0, totalBytes: 0)
         AppLog.novel.info("[NovelFont] 开始 CoreText 系统字体下载 family=\(family.rawValue) matchName=\(spec.matchName)")
+        LogStore.shared.flush()
 
-        let result: Result<Void, Error> = await matchSystemFont(matchName: spec.matchName, family: family)
+        let result: Result<Void, Error> = await Self.matchSystemFont(
+            matchName: spec.matchName,
+            family: family,
+            cancelFlag: cancelFlag,
+            onProgress: { [weak self] normalized in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.downloadStates[family] = .downloading(progress: normalized, receivedBytes: 0, totalBytes: 0)
+                }
+            }
+        )
         let elapsedMs = Self.elapsedMilliseconds(since: startClock)
 
         switch result {
@@ -606,6 +629,9 @@ final class NovelFontManager {
                 lastErrorMessage = message
                 AppLog.novel.warning("[NovelFont] \(message) elapsedMs=\(elapsedMs)")
             }
+        case .failure(let error) where error is CancellationError:
+            downloadStates[family] = .idle
+            AppLog.novel.info("[NovelFont] 系统字体下载已取消 family=\(family.rawValue) elapsedMs=\(elapsedMs)")
         case .failure(let error):
             let message = "系统字体下载失败：\(error.localizedDescription)"
             downloadStates[family] = .failed(message)
@@ -614,7 +640,12 @@ final class NovelFontManager {
         }
     }
 
-    private func matchSystemFont(matchName: String, family: ReaderFontFamily) async -> Result<Void, Error> {
+    private nonisolated static func matchSystemFont(
+        matchName: String,
+        family: ReaderFontFamily,
+        cancelFlag: OSAllocatedUnfairLock<Bool>,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async -> Result<Void, Error> {
         let attributes: CFDictionary = [kCTFontNameAttribute: matchName] as CFDictionary
         let descriptor = CTFontDescriptorCreateWithAttributes(attributes)
         let descriptors: CFArray = [descriptor] as CFArray
@@ -623,14 +654,36 @@ final class NovelFontManager {
             let finishedLock = OSAllocatedUnfairLock(initialState: false)
             let progressLock = OSAllocatedUnfairLock<Double>(initialState: -1)
 
+            func resumeOnce(_ result: Result<Void, Error>) {
+                let shouldResume = finishedLock.withLock { finished -> Bool in
+                    guard !finished else { return false }
+                    finished = true
+                    return true
+                }
+                if shouldResume {
+                    continuation.resume(returning: result)
+                }
+            }
+
             let matched = CTFontDescriptorMatchFontDescriptorsWithProgressHandler(descriptors, nil) { state, progressParameter in
+                if cancelFlag.withLock({ $0 }) {
+                    resumeOnce(.failure(CancellationError()))
+                    return false
+                }
+
                 let dict = progressParameter as NSDictionary
                 switch state {
                 case .didBegin:
-                    Task { @MainActor [weak self] in
-                        AppLog.novel.debug("[NovelFont] CoreText didBegin family=\(family.rawValue)")
-                        self?.downloadStates[family] = .downloading(progress: 0, receivedBytes: 0, totalBytes: 0)
-                    }
+                    AppLog.novel.info("[NovelFont] CoreText didBegin family=\(family.rawValue)")
+                    onProgress(0)
+                case .willBeginQuerying:
+                    AppLog.novel.info("[NovelFont] CoreText willBeginQuerying family=\(family.rawValue)")
+                case .willBeginDownloading:
+                    AppLog.novel.info("[NovelFont] CoreText willBeginDownloading family=\(family.rawValue)")
+                case .stalled:
+                    AppLog.novel.info("[NovelFont] CoreText stalled family=\(family.rawValue)")
+                case .didMatch:
+                    AppLog.novel.info("[NovelFont] CoreText didMatch family=\(family.rawValue)")
                 case .downloading:
                     let rawPercentage = (dict[kCTFontDescriptorMatchingPercentage as String] as? NSNumber)?.doubleValue ?? 0
                     let normalized = min(max(rawPercentage / 100.0, 0), 1)
@@ -642,14 +695,10 @@ final class NovelFontManager {
                         return false
                     }
                     if shouldEmit {
-                        Task { @MainActor [weak self] in
-                            self?.downloadStates[family] = .downloading(progress: normalized, receivedBytes: 0, totalBytes: 0)
-                        }
+                        onProgress(normalized)
                     }
                 case .didFinishDownloading:
-                    Task { @MainActor in
-                        AppLog.novel.info("[NovelFont] CoreText didFinishDownloading family=\(family.rawValue)")
-                    }
+                    AppLog.novel.info("[NovelFont] CoreText didFinishDownloading family=\(family.rawValue)")
                 case .didFailWithError:
                     let errorMessage: String
                     if let error = dict[kCTFontDescriptorMatchingError as String] as? NSError {
@@ -657,29 +706,17 @@ final class NovelFontManager {
                     } else {
                         errorMessage = "未知 CoreText 下载错误"
                     }
-                    let shouldResume = finishedLock.withLock { finished -> Bool in
-                        guard !finished else { return false }
-                        finished = true
-                        return true
-                    }
-                    if shouldResume {
-                        let failure = NSError(
-                            domain: "NovelFontManager.CoreText",
-                            code: -1,
-                            userInfo: [NSLocalizedDescriptionKey: errorMessage]
-                        )
-                        continuation.resume(returning: .failure(failure))
-                    }
+                    AppLog.novel.error("[NovelFont] CoreText didFailWithError family=\(family.rawValue) error=\(errorMessage)")
+                    let failure = NSError(
+                        domain: "NovelFontManager.CoreText",
+                        code: -1,
+                        userInfo: [NSLocalizedDescriptionKey: errorMessage]
+                    )
+                    resumeOnce(.failure(failure))
                     return false
                 case .didFinish:
-                    let shouldResume = finishedLock.withLock { finished -> Bool in
-                        guard !finished else { return false }
-                        finished = true
-                        return true
-                    }
-                    if shouldResume {
-                        continuation.resume(returning: .success(()))
-                    }
+                    AppLog.novel.info("[NovelFont] CoreText didFinish family=\(family.rawValue)")
+                    resumeOnce(.success(()))
                     return false
                 default:
                     break
@@ -688,19 +725,12 @@ final class NovelFontManager {
             }
 
             if !matched {
-                let shouldResume = finishedLock.withLock { finished -> Bool in
-                    guard !finished else { return false }
-                    finished = true
-                    return true
-                }
-                if shouldResume {
-                    let failure = NSError(
-                        domain: "NovelFontManager.CoreText",
-                        code: -2,
-                        userInfo: [NSLocalizedDescriptionKey: "无法启动系统字体匹配下载"]
-                    )
-                    continuation.resume(returning: .failure(failure))
-                }
+                let failure = NSError(
+                    domain: "NovelFontManager.CoreText",
+                    code: -2,
+                    userInfo: [NSLocalizedDescriptionKey: "无法启动系统字体匹配下载"]
+                )
+                resumeOnce(.failure(failure))
             }
         }
     }

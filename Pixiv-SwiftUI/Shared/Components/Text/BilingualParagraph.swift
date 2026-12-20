@@ -12,6 +12,7 @@ struct BilingualParagraph: View {
     let textColor: Color
     let displayMode: TranslationDisplayMode
     let firstLineIndent: Bool
+    let chineseConversion: ChineseScriptConversion
 
     @State private var isExpanded = false
 
@@ -28,7 +29,8 @@ struct BilingualParagraph: View {
         customFontId: String? = nil,
         textColor: Color,
         displayMode: TranslationDisplayMode,
-        firstLineIndent: Bool
+        firstLineIndent: Bool,
+        chineseConversion: ChineseScriptConversion = .off
     ) {
         self.original = original
         self.translated = translated
@@ -41,6 +43,15 @@ struct BilingualParagraph: View {
         self.textColor = textColor
         self.displayMode = displayMode
         self.firstLineIndent = firstLineIndent
+        self.chineseConversion = chineseConversion
+    }
+
+    private var displayOriginal: String {
+        ChineseScriptConverter.convert(original, mode: chineseConversion)
+    }
+
+    private var displayTranslated: String? {
+        translated.map { ChineseScriptConverter.convert($0, mode: chineseConversion) }
     }
 
     private var translatedFontSize: CGFloat {
@@ -62,7 +73,7 @@ struct BilingualParagraph: View {
     var body: some View {
         Group {
             if displayMode == .bilingual {
-                Text(indentPrefix + original)
+                Text(indentPrefix + displayOriginal)
                     .font(fontManager.font(for: fontFamily, customFontId: customFontId, size: fontSize))
                     .lineSpacing(fontSize * (lineHeight - 1))
                     .foregroundColor(textColor)
@@ -89,7 +100,7 @@ struct BilingualParagraph: View {
 
     @ViewBuilder
     private var translationOnlyView: some View {
-        if let translated = translated {
+        if let translated = displayTranslated {
             Text(indentPrefix + translated)
                 .font(fontManager.font(for: fontFamily, customFontId: customFontId, size: fontSize))
                 .lineSpacing(fontSize * (lineHeight - 1))
@@ -105,7 +116,7 @@ struct BilingualParagraph: View {
             }
             .padding(.leading, indentSize)
         } else {
-            Text(indentPrefix + original)
+            Text(indentPrefix + displayOriginal)
                 .font(fontManager.font(for: fontFamily, customFontId: customFontId, size: fontSize))
                 .lineSpacing(fontSize * (lineHeight - 1))
                 .foregroundColor(textColor)
@@ -130,7 +141,7 @@ struct BilingualParagraph: View {
 
     @ViewBuilder
     private var translatedView: some View {
-        if let translated = translated {
+        if let translated = displayTranslated {
             Text(indentPrefix + translated)
                 .font(fontManager.font(for: fontFamily, customFontId: customFontId, size: translatedFontSize))
                 .lineSpacing(translatedFontSize * (lineHeight - 1))

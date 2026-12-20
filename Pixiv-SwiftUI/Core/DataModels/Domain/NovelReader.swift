@@ -399,6 +399,7 @@ struct NovelReaderSettings: Codable, Equatable, Sendable {
     var horizontalPadding: CGFloat = 16
     var translationDisplayMode: TranslationDisplayMode = .translationOnly
     var firstLineIndent: Bool = true
+    var chineseConversion: ChineseScriptConversion = .off
 
     enum CodingKeys: String, CodingKey {
         case fontSize
@@ -409,6 +410,7 @@ struct NovelReaderSettings: Codable, Equatable, Sendable {
         case horizontalPadding
         case translationDisplayMode
         case firstLineIndent
+        case chineseConversion
     }
 
     init(
@@ -419,7 +421,8 @@ struct NovelReaderSettings: Codable, Equatable, Sendable {
         customFontId: String? = nil,
         horizontalPadding: CGFloat = 16,
         translationDisplayMode: TranslationDisplayMode = .translationOnly,
-        firstLineIndent: Bool = true
+        firstLineIndent: Bool = true,
+        chineseConversion: ChineseScriptConversion = .off
     ) {
         self.fontSize = Self.clampedFontSize(fontSize)
         self.lineHeight = lineHeight
@@ -429,6 +432,7 @@ struct NovelReaderSettings: Codable, Equatable, Sendable {
         self.horizontalPadding = horizontalPadding
         self.translationDisplayMode = translationDisplayMode
         self.firstLineIndent = firstLineIndent
+        self.chineseConversion = chineseConversion
     }
 
     init(from decoder: Decoder) throws {
@@ -462,6 +466,13 @@ struct NovelReaderSettings: Codable, Equatable, Sendable {
         }
 
         firstLineIndent = try container.decodeIfPresent(Bool.self, forKey: .firstLineIndent) ?? true
+
+        if let conversionRaw = try container.decodeIfPresent(String.self, forKey: .chineseConversion),
+           let decodedConversion = ChineseScriptConversion(rawValue: conversionRaw) {
+            chineseConversion = decodedConversion
+        } else {
+            chineseConversion = .off
+        }
     }
 
     static func clampedFontSize(_ value: CGFloat) -> CGFloat {
@@ -594,6 +605,23 @@ enum ReaderTheme: String, Codable, CaseIterable, Sendable {
         switch self {
         case .light, .sepia: return .black
         case .dark, .system: return .white
+        }
+    }
+}
+
+enum ChineseScriptConversion: String, Codable, CaseIterable, Sendable {
+    case off = "off"
+    case toSimplified = "toSimplified"
+    case toTraditional = "toTraditional"
+
+    var displayName: String {
+        switch self {
+        case .off:
+            return "不转换"
+        case .toSimplified:
+            return "繁体转简体"
+        case .toTraditional:
+            return "简体转繁体"
         }
     }
 }

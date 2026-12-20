@@ -82,10 +82,10 @@ struct NovelFontPickerView: View {
                         .foregroundColor(.secondary)
                 }
 
-                Text("月色真美，风也温柔。文字在屏幕上舒展开来，适合安静地读完一个长篇故事。")
+                Text(ChineseScriptConverter.convert("月色真美，风也温柔。文字在屏幕上舒展开来，适合安静地读完一个长篇故事。", mode: store.settings.chineseConversion))
                     .font(fontManager.font(for: store.settings, size: store.settings.fontSize))
                     .lineSpacing(store.settings.fontSize * max(0.2, store.settings.lineHeight - 1))
-                Text("「今日もいい一日になりますように。」 0123456789 ABC abc")
+                Text(ChineseScriptConverter.convert("「今日もいい一日になりますように。」 0123456789 ABC abc", mode: store.settings.chineseConversion))
                     .font(fontManager.font(for: store.settings, size: max(8, store.settings.fontSize - 1)))
                     .foregroundColor(.secondary)
             }

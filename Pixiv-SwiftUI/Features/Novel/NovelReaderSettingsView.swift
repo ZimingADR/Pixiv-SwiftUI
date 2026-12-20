@@ -61,6 +61,15 @@ struct NovelReaderSettingsView: View {
             lineHeightRow
             horizontalPaddingRow
             firstLineIndentRow
+            chineseConversionPicker
+        }
+    }
+
+    private var chineseConversionPicker: some View {
+        Picker("繁简转换", selection: $store.settings.chineseConversion) {
+            ForEach(ChineseScriptConversion.allCases, id: \.self) { mode in
+                Text(mode.displayName).tag(mode)
+            }
         }
     }
 
@@ -266,6 +275,7 @@ struct NovelReaderSettingsView: View {
         store.settings.theme = .system
         store.settings.translationDisplayMode = .translationOnly
         store.settings.firstLineIndent = true
+        store.settings.chineseConversion = .off
     }
 }
 

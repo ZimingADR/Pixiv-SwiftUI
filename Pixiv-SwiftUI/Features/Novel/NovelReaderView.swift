@@ -26,7 +26,10 @@ struct NovelReaderView: View {
             readerBackground
             contentView
         }
-        .navigationTitle(store.novel?.title ?? "加载中...")
+        .navigationTitle(
+            store.novel.map { ChineseScriptConverter.convert($0.title, mode: store.settings.chineseConversion) }
+                ?? "加载中..."
+        )
         #if !os(macOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -325,7 +328,7 @@ struct NovelReaderView: View {
                             VStack(alignment: .leading) {
                                 Text("上一章")
                                     .font(.caption)
-                                Text(prev.title)
+                                Text(ChineseScriptConverter.convert(prev.title, mode: store.settings.chineseConversion))
                                     .font(.subheadline)
                                     .lineLimit(1)
                             }
@@ -344,7 +347,7 @@ struct NovelReaderView: View {
                     }) {
                         HStack {
                             Spacer()
-                            Text(next.title)
+                            Text(ChineseScriptConverter.convert(next.title, mode: store.settings.chineseConversion))
                                 .font(.subheadline)
                                 .lineLimit(1)
                             VStack(alignment: .trailing) {
