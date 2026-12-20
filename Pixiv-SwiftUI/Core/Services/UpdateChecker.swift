@@ -44,7 +44,7 @@ enum UpdateCheckerError: LocalizedError {
     }
 }
 
-struct AppUpdateInfo: Identifiable {
+struct AppUpdateInfo: Identifiable, Sendable {
     let id = UUID()
     let version: String
     let releaseName: String
@@ -220,7 +220,11 @@ final class UpdateChecker {
 
     private func findDownloadUrl(for release: GitHubRelease) -> String? {
         #if os(macOS)
+        #if arch(x86_64)
+        let preferredNames = ["Pixiv-SwiftUI-x86_64.dmg", "Pixiv-SwiftUI-arm64.dmg"]
+        #else
         let preferredNames = ["Pixiv-SwiftUI-arm64.dmg", "Pixiv-SwiftUI-x86_64.dmg"]
+        #endif
         #elseif os(iOS)
         let preferredNames = ["Pixiv-SwiftUI.ipa"]
         #else

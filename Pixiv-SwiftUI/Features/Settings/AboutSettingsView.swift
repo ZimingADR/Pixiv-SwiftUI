@@ -10,8 +10,7 @@ struct AboutSettingsView: View {
     @State private var showingResetAlert = false
 
     @State private var isCheckingUpdate = false
-    @State private var updateInfo: AppUpdateInfo?
-    @State private var showingUpdateAlert = false
+    @State private var presentedUpdateInfo: AppUpdateInfo?
     @State private var showingNoUpdateAlert = false
     @State private var checkError: String?
 
@@ -50,32 +49,35 @@ struct AboutSettingsView: View {
             resetButton
         }
         #endif
-        .alert("发现新版本", isPresented: $showingUpdateAlert) {
-            Button("取消", role: .cancel) { }
-            Button("跳过此版本") {
-                if let version = updateInfo?.version {
-                    UpdateChecker.shared.skipVersion(version)
+        .sheet(item: $presentedUpdateInfo) { info in
+            UpdateAvailableSheet(
+                updateInfo: info,
+                isPresented: Binding(
+                    get: { presentedUpdateInfo != nil },
+                    set: { if !$0 { presentedUpdateInfo = nil } }
+                ),
+                onSkip: {
+                    UpdateChecker.shared.skipVersion(info.version)
                 }
-            }
-            Button("查看") {
-                if let urlString = updateInfo?.releaseUrl,
-                   let url = URL(string: urlString) {
-                    #if os(macOS)
-                    NSWorkspace.shared.open(url)
-                    #else
-                    UIApplication.shared.open(url)
-                    #endif
-                }
-            }
-        } message: {
-            if let info = updateInfo {
-                Text("版本 \(info.version)\n\n\(info.releaseNotes)")
-            }
+            )
         }
         .alert("已是最新版本", isPresented: $showingNoUpdateAlert) {
             Button("确定", role: .cancel) { }
         } message: {
             Text("当前已是最新版本")
+        }
+        .alert(
+            "检查更新失败",
+            isPresented: Binding(
+                get: { checkError != nil },
+                set: { if !$0 { checkError = nil } }
+            )
+        ) {
+            Button("确定", role: .cancel) {
+                checkError = nil
+            }
+        } message: {
+            Text(checkError ?? "请稍后重试")
         }
     }
 
@@ -171,6 +173,24 @@ struct AboutSettingsView: View {
                     try? userSettingStore.setCheckUpdateOnLaunch(newValue)
                 }
             ))
+
+            // MARK: - Temporary Testing Entry (remove before upstream PR)
+
+            Button {
+                previewUpdateSheet()
+            } label: {
+                HStack {
+                    Text("预览更新弹窗（测试用）")
+                    Spacer()
+                    if isCheckingUpdate {
+                        ProgressView()
+                            .scaleEffect(0.8)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .tint(nil)
+            .disabled(isCheckingUpdate)
         }
     }
 
@@ -210,14 +230,33 @@ struct AboutSettingsView: View {
                 isCheckingUpdate = false
 
                 if let info = result {
-                    updateInfo = info
                     if info.isNewerThanCurrent {
-                        showingUpdateAlert = true
+                        presentedUpdateInfo = info
                     } else {
                         showingNoUpdateAlert = true
                     }
                 } else {
-                    checkError = "检查更新失败"
+                    checkError = "检查更新失败，请检查网络连接后重试"
+                }
+            }
+        }
+    }
+
+    // MARK: - Temporary Testing Entry (remove before upstream PR)
+
+    private func previewUpdateSheet() {
+        isCheckingUpdate = true
+        checkError = nil
+
+        Task {
+            let result = await UpdateChecker.shared.checkForUpdate()
+            await MainActor.run {
+                isCheckingUpdate = false
+
+                if let info = result {
+                    presentedUpdateInfo = info
+                } else {
+                    checkError = "拉取更新信息失败，请检查网络连接后重试"
                 }
             }
         }
